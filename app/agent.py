@@ -5,7 +5,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
-from dsd_contracts import AgentTask, Proposal
+from dsd_contracts import ARMS, AgentTask, Beta, Proposal, expiry_bucket, posterior_key
 
 from .segments import SEGMENTS, Segment, for_category
 from .settings import settings
@@ -52,6 +52,22 @@ def offer_price(task: AgentTask, discount: float) -> tuple[float, float] | None:
     return price, round(1 - price / lp, 4)
 
 
+def shelf_sell_through(task: AgentTask) -> float:
+    """Share of the batch expected to sell on the shelf at its current price: the posterior mean the shelf bandit
+    holds for this category, expiry bucket and the arm nearest the current discount (Beta(1, 1) -> 0.5 if unseen)."""
+    current = 1 - task.batch.price / task.batch.list_price
+    arm = min(ARMS, key=lambda a: abs(a - current))
+    b = task.posteriors.get(posterior_key(task.batch.category, expiry_bucket(task.batch.hours_to_expiry), arm), Beta())
+    return b.alpha / (b.alpha + b.beta)
+
+
+def expected_recovery(task: AgentTask, price: float, offer_units: float) -> float:
+    """The whole batch, so the orchestrator can weigh it against a markdown's estimate: units members redeem at the
+    offer price, plus the rest still selling on the shelf at the current price."""
+    rest = task.batch.units - offer_units
+    return round(price * offer_units + task.batch.price * rest * shelf_sell_through(task), 2)
+
+
 def to_proposal(task: AgentTask, seg: Segment, discount: float, rationale: str, conf: float,
                 lesson_ids: list[str]) -> Proposal | None:
     priced = offer_price(task, discount)
@@ -60,7 +76,7 @@ def to_proposal(task: AgentTask, seg: Segment, discount: float, rationale: str, 
     price, d = priced
     units = min(task.batch.units, seg.size * seg.response_rate)
     return Proposal(agent="loyalty", batch_id=task.batch.batch_id, action="offer", price=price, discount=d,
-                    items=[task.batch.sku], expected_recovery=round(price * units, 2), confidence=conf,
+                    items=[task.batch.sku], expected_recovery=expected_recovery(task, price, units), confidence=conf,
                     rationale=f"[{seg.name}] {rationale}", lesson_ids=lesson_ids)
 
 

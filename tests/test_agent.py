@@ -49,7 +49,7 @@ async def test_llm_offer_is_priced_by_code_and_cites_only_used_lessons(monkeypat
     t = TASK.model_copy(update={"lessons": [lesson("L1"), lesson("L2")]})
     p = await agent.propose(t)
     assert (p.agent, p.action, p.price, p.discount, p.items) == ("loyalty", "offer", 48.0, 0.2, ["MILK-1L"])
-    assert p.expected_recovery == 48.0 * 9      # 60 members x 0.15 redeem
+    assert p.expected_recovery == 48.0 * 9 + 60.0 * 31 * 0.5   # 9 redeem; 31 left at Rs 60, half sell
     assert p.lesson_ids == ["L1"] and p.rationale.startswith("[fitness] Protein") and p.confidence == 0.5
 
 
@@ -63,7 +63,7 @@ async def test_model_failure_falls_back_to_the_best_segment(monkeypatch):
     fake_llm(monkeypatch, TimeoutError())
     p = await agent.propose(TASK)
     assert p.rationale.startswith("[young_families]") and p.price == 45.0 and p.confidence == 0.3
-    assert p.expected_recovery == round(45.0 * 120 * 0.12, 2) and p.lesson_ids == []
+    assert p.expected_recovery == round(45.0 * 14.4 + 60.0 * 25.6 * 0.5, 2) and p.lesson_ids == []
 
 
 async def test_nothing_to_offer_when_the_floor_is_the_shelf_price(monkeypatch):
@@ -88,3 +88,11 @@ async def test_fixed_segments_stay_when_the_simulator_is_down(monkeypatch):
     monkeypatch.setattr(segments, "SEGMENTS", dict(segments._FIXED))
     respx.get("http://127.0.0.1:9/loyalty/segments").mock(return_value=httpx.Response(503))
     assert await segments.refresh() is False and "fitness" in segments.SEGMENTS
+
+
+def test_sell_through_comes_from_the_bandit_posterior():
+    from dsd_contracts import Beta
+    t = TASK.model_copy(update={"posteriors": {"dairy:6-12:0": Beta(alpha=9, beta=1)}})   # 10 h left, shelf at list
+    assert agent.shelf_sell_through(t) == 0.9
+    assert agent.shelf_sell_through(TASK) == 0.5                                           # unseen: Beta(1, 1)
+    assert agent.expected_recovery(t, 48.0, 9) == round(48.0 * 9 + 60.0 * 31 * 0.9, 2)
