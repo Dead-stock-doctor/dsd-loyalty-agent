@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app import agent
 from app.main import app
 from app.settings import settings
 
@@ -13,9 +14,12 @@ def test_health():
     assert client.get("/health").json() == {"service": "loyalty_agent", "status": "ok"}
 
 
-def test_a2a_task_returns_204():
+def test_a2a_task_without_azure_answers_with_the_fallback_offer(monkeypatch):
+    monkeypatch.setattr(settings, "azure_openai_api_key", "")
     body = json.loads((Path(__file__).parent / "fixtures" / "task_milk.json").read_text())
-    assert client.post("/a2a/tasks", json=body).status_code == 204
+    r = client.post("/a2a/tasks", json=body)
+    assert r.status_code == 200 and r.json()["action"] == "offer"
+    assert r.json()["confidence"] == agent.FALLBACK_CONFIDENCE
 
 
 def test_settings_load():
