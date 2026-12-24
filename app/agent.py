@@ -13,7 +13,7 @@ from .tracing import trace_config
 
 log = logging.getLogger(__name__)
 
-LLM_TIMEOUT_S = 15
+LLM_TIMEOUT_S = 12  # Prompt Shields 3 s + 12 s + slack < the orchestrator's 20 s
 LLM_CONFIDENCE = 0.5
 FALLBACK_CONFIDENCE = 0.3
 FALLBACK_DISCOUNT = 0.25
@@ -53,8 +53,9 @@ def offer_price(task: AgentTask, discount: float) -> tuple[float, float] | None:
 
 
 def shelf_sell_through(task: AgentTask) -> float:
-    """Share of the batch expected to sell on the shelf at its current price: the posterior mean the shelf bandit
-    holds for this category, expiry bucket and the arm nearest the current discount (Beta(1, 1) -> 0.5 if unseen)."""
+    """The shelf bandit's posterior mean for this category, expiry bucket and the arm nearest the current discount
+    (Beta(1, 1) -> 0.5 if unseen), used as the shelf's share of the batch. Since D41 that mean says how often the arm
+    was the best one, so this is the same proxy the bandit's own expected_recovery uses: comparable, not exact."""
     current = 1 - task.batch.price / task.batch.list_price
     arm = min(ARMS, key=lambda a: abs(a - current))
     b = task.posteriors.get(posterior_key(task.batch.category, expiry_bucket(task.batch.hours_to_expiry), arm), Beta())
