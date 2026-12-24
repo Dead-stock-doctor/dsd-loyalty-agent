@@ -96,3 +96,12 @@ def test_sell_through_comes_from_the_bandit_posterior():
     assert agent.shelf_sell_through(t) == 0.9
     assert agent.shelf_sell_through(TASK) == 0.5                                           # unseen: Beta(1, 1)
     assert agent.expected_recovery(t, 48.0, 9) == round(48.0 * 9 + 60.0 * 31 * 0.9, 2)
+
+
+async def test_learnt_shelf_rate_replaces_the_proxy(monkeypatch):
+    async def rate(_task):
+        return 0.8
+    monkeypatch.setattr(agent, "shelf_rate", rate)
+    fake_llm(monkeypatch, OfferDraft(segment="fitness", discount=0.2, message="m", rationale="r", lessons_used=[]))
+    p = await agent.propose(TASK)
+    assert p.expected_recovery == round(48.0 * 9 + 60.0 * 31 * 0.8, 2)

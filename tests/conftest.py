@@ -3,3 +3,4 @@ import os
 
 os.environ["SIMULATOR_URL"] = "http://127.0.0.1:9"
 os.environ["REDIS_URL"] = ""
+os.environ["MEMORY_URL"] = ""

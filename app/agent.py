@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from dsd_contracts import ARMS, AgentTask, Beta, Proposal, expiry_bucket, posterior_key
 
+from .rates import shelf_rate
 from .segments import SEGMENTS, Segment, for_category
 from .settings import settings
 from .tracing import trace_config
@@ -52,32 +53,34 @@ def offer_price(task: AgentTask, discount: float) -> tuple[float, float] | None:
     return price, round(1 - price / lp, 4)
 
 
-def shelf_sell_through(task: AgentTask) -> float:
+def shelf_sell_through(task: AgentTask, rate: float | None = None) -> float:
     """The shelf bandit's posterior mean for this category, expiry bucket and the arm nearest the current discount
     (Beta(1, 1) -> 0.5 if unseen), used as the shelf's share of the batch. Since D41 that mean says how often the arm
     was the best one, so this is the same proxy the bandit's own expected_recovery uses: comparable, not exact."""
+    if rate is not None:  # learnt from replay: a real share of the batch
+        return rate
     current = 1 - task.batch.price / task.batch.list_price
     arm = min(ARMS, key=lambda a: abs(a - current))
     b = task.posteriors.get(posterior_key(task.batch.category, expiry_bucket(task.batch.hours_to_expiry), arm), Beta())
     return b.alpha / (b.alpha + b.beta)
 
 
-def expected_recovery(task: AgentTask, price: float, offer_units: float) -> float:
+def expected_recovery(task: AgentTask, price: float, offer_units: float, rate: float | None = None) -> float:
     """The whole batch, so the orchestrator can weigh it against a markdown's estimate: units members redeem at the
     offer price, plus the rest still selling on the shelf at the current price."""
     rest = task.batch.units - offer_units
-    return round(price * offer_units + task.batch.price * rest * shelf_sell_through(task), 2)
+    return round(price * offer_units + task.batch.price * rest * shelf_sell_through(task, rate), 2)
 
 
 def to_proposal(task: AgentTask, seg: Segment, discount: float, rationale: str, conf: float,
-                lesson_ids: list[str]) -> Proposal | None:
+                lesson_ids: list[str], rate: float | None = None) -> Proposal | None:
     priced = offer_price(task, discount)
     if priced is None:
         return None
     price, d = priced
     units = min(task.batch.units, seg.size * seg.response_rate)
     return Proposal(agent="loyalty", batch_id=task.batch.batch_id, action="offer", price=price, discount=d,
-                    items=[task.batch.sku], expected_recovery=expected_recovery(task, price, units), confidence=conf,
+                    items=[task.batch.sku], expected_recovery=expected_recovery(task, price, units, rate), confidence=conf,
                     rationale=f"[{seg.name}] {rationale}", lesson_ids=lesson_ids)
 
 
@@ -120,23 +123,24 @@ async def draft_offer(task: AgentTask) -> OfferDraft:
                                   timeout=LLM_TIMEOUT_S)
 
 
-def fallback(task: AgentTask) -> Proposal | None:
+def fallback(task: AgentTask, rate: float | None = None) -> Proposal | None:
     seg = max(for_category(task.batch.category), key=lambda s: s.size * s.response_rate)
     return to_proposal(task, seg, FALLBACK_DISCOUNT, "Fallback: the segment with most expected redemptions "
-                       "for this category (model unavailable).", FALLBACK_CONFIDENCE, [])
+                       "for this category (model unavailable).", FALLBACK_CONFIDENCE, [], rate)
 
 
 async def propose(task: AgentTask) -> Proposal | None:
     if task.batch.units <= 0 or task.limits.floor_price >= task.batch.price:
         return None
+    rate = await shelf_rate(task)
     try:
         d = await draft_offer(task)
     except Exception as e:  # network error, timeout, bad output, not configured
         log.warning(f"LLM failed ({type(e).__name__}: {e}); using fallback", extra={"run_id": task.run_id})
-        return fallback(task)
+        return fallback(task, rate)
     seg = SEGMENTS.get(d.segment)
     if seg is None or seg not in for_category(task.batch.category):
         log.info(f"draft picked unknown segment {d.segment!r}", extra={"run_id": task.run_id})
         return None
     return to_proposal(task, seg, d.discount, f"{d.message[:MESSAGE_MAX]} - {d.rationale}", LLM_CONFIDENCE,
-                       [x.lesson_id for x in task.lessons if x.lesson_id in d.lessons_used])
+                       [x.lesson_id for x in task.lessons if x.lesson_id in d.lessons_used], rate)
