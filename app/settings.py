@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     azure_openai_api_version: str = ""
     azure_openai_chat_mini: str = "gpt-4.1-mini"
     agent_temperature: float = 0.2
+    simulator_url: str = "http://simulator:8004"  # segments and partners (D46)
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"

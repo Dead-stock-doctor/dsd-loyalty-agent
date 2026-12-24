@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
+import respx
 
 from app import agent
 from app.agent import OfferDraft
@@ -68,3 +70,21 @@ async def test_nothing_to_offer_when_the_floor_is_the_shelf_price(monkeypatch):
     fake_llm(monkeypatch, AssertionError("must not call the model"))
     assert await agent.propose(task(price=38.0)) is None
     assert await agent.propose(task(units=0)) is None
+
+
+@respx.mock
+async def test_segments_come_from_the_simulator(monkeypatch):
+    from app import segments
+    monkeypatch.setattr(segments, "SEGMENTS", dict(segments._FIXED))
+    respx.get("http://127.0.0.1:9/loyalty/segments").mock(return_value=httpx.Response(200, json={
+        "gym_regulars": {"size": 50, "response_rate": 0.2, "affinity": ["dairy"]}}))
+    assert await segments.refresh() is True
+    assert [s.name for s in segments.for_category("dairy")] == ["gym_regulars"]
+
+
+@respx.mock
+async def test_fixed_segments_stay_when_the_simulator_is_down(monkeypatch):
+    from app import segments
+    monkeypatch.setattr(segments, "SEGMENTS", dict(segments._FIXED))
+    respx.get("http://127.0.0.1:9/loyalty/segments").mock(return_value=httpx.Response(503))
+    assert await segments.refresh() is False and "fitness" in segments.SEGMENTS

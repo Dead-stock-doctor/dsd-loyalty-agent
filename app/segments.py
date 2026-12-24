@@ -1,6 +1,13 @@
-"""Loyalty-app shopper segments. The simulator has no loyalty members yet, so these are fixed here; swap in
-the simulator's data when A exposes it. `size` is members reachable today, `response_rate` the share who redeem."""
+"""Loyalty-app shopper segments, from the simulator's GET /loyalty/segments (D46). The fixed table is the fallback
+when it cannot be reached. `size` is members reachable today, `response_rate` the share who redeem."""
+import logging
 from dataclasses import dataclass
+
+import httpx
+
+from .settings import settings
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -18,6 +25,26 @@ SEGMENTS: dict[str, Segment] = {s.name: s for s in [
     Segment("office_lunch", 80, 0.10, ("ready_meals", "bakery")),
     Segment("seniors", 70, 0.08, ("dairy", "produce", "pantry")),
 ]}
+
+
+_FIXED = dict(SEGMENTS)
+
+
+async def refresh() -> bool:
+    """Load the simulator's segments into SEGMENTS; keep the fixed ones if it does not answer properly."""
+    try:
+        async with httpx.AsyncClient(base_url=settings.simulator_url, timeout=5) as c:
+            r = await c.get("/loyalty/segments")
+            r.raise_for_status()
+            loaded = {k: Segment(k, int(v["size"]), float(v["response_rate"]), tuple(v["affinity"]))
+                      for k, v in r.json().items()}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        log.warning(f"segments from the simulator unavailable ({type(e).__name__}); using the fixed ones")
+        return False
+    if loaded:
+        SEGMENTS.clear()
+        SEGMENTS.update(loaded)
+    return bool(loaded)
 
 
 def for_category(category: str) -> list[Segment]:

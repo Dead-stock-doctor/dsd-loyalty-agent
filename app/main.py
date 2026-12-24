@@ -5,6 +5,7 @@ from fastapi import FastAPI, Response
 
 from dsd_contracts import AgentTask, Proposal
 
+from . import segments
 from .agent import propose, warm_up
 from .logging_setup import setup_logging
 from .settings import settings
@@ -16,6 +17,7 @@ log = setup_logging(SERVICE, settings.log_level)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     warm_up()
+    await segments.refresh()
     yield
 
 app = FastAPI(title=SERVICE, description="Loyalty Sniper (stretch, LLM)", lifespan=lifespan)
