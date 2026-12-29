@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response
 
+from dsd_common.metrics import instrument
 from dsd_contracts import AgentTask, Proposal
 
 from . import segments
@@ -21,6 +22,7 @@ async def lifespan(_: FastAPI):
     yield
 
 app = FastAPI(title=SERVICE, description="Loyalty Sniper (stretch, LLM)", lifespan=lifespan)
+instrument(app)
 
 
 @app.get("/health")

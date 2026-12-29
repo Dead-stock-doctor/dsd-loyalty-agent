@@ -5,6 +5,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
+from dsd_common.metrics import record_llm
 from dsd_contracts import ARMS, AgentTask, Beta, Proposal, expiry_bucket, posterior_key
 
 from .rates import shelf_rate
@@ -145,7 +146,10 @@ async def propose(task: AgentTask) -> Proposal | None:
         d = await draft_offer(task)
     except Exception as e:  # network error, timeout, bad output, not configured
         log.warning(f"LLM failed ({type(e).__name__}: {e}); using fallback", extra={"run_id": task.run_id})
+        record_llm("loyalty_agent", "fallback" if settings.azure_openai_endpoint and settings.azure_openai_api_key
+                   else "unconfigured")
         return fallback(task, rate)
+    record_llm("loyalty_agent", "ok")
     seg = SEGMENTS.get(d.segment)
     if seg is None or seg not in for_category(task.batch.category):
         log.info(f"draft picked unknown segment {d.segment!r}", extra={"run_id": task.run_id})
