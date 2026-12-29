@@ -36,9 +36,17 @@ SYSTEM = (
 )
 
 
+
+USABLE_STATUSES = {"active", "pinned"}
+
+
+def usable_lessons(task: AgentTask) -> list:
+    """Only active and pinned lessons reach the model or get cited (D42); the orchestrator already drops the rest."""
+    return [x for x in task.lessons if x.status in USABLE_STATUSES]
+
 def build_prompt(task: AgentTask) -> str:
     segs = [s.__dict__ for s in for_category(task.batch.category)]
-    lessons = [{"lesson_id": x.lesson_id, "situation": x.situation, "advice": x.advice} for x in task.lessons]
+    lessons = [{"lesson_id": x.lesson_id, "situation": x.situation, "advice": x.advice} for x in usable_lessons(task)]
     return (f"AT-RISK BATCH: {task.batch.model_dump_json()}\nCONTEXT: {task.context.model_dump_json()}\n"
             f"SEGMENTS: {json.dumps(segs)}\nLESSONS: {json.dumps(lessons)}\nMAX_DISCOUNT: {task.limits.max_cut}")
 
@@ -143,4 +151,4 @@ async def propose(task: AgentTask) -> Proposal | None:
         log.info(f"draft picked unknown segment {d.segment!r}", extra={"run_id": task.run_id})
         return None
     return to_proposal(task, seg, d.discount, f"{d.message[:MESSAGE_MAX]} - {d.rationale}", LLM_CONFIDENCE,
-                       [x.lesson_id for x in task.lessons if x.lesson_id in d.lessons_used], rate)
+                       [x.lesson_id for x in usable_lessons(task) if x.lesson_id in d.lessons_used], rate)

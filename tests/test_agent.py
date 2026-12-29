@@ -105,3 +105,11 @@ async def test_learnt_shelf_rate_replaces_the_proxy(monkeypatch):
     fake_llm(monkeypatch, OfferDraft(segment="fitness", discount=0.2, message="m", rationale="r", lessons_used=[]))
     p = await agent.propose(TASK)
     assert p.expected_recovery == round(48.0 * 9 + 60.0 * 31 * 0.8, 2)
+
+
+async def test_a_retired_lesson_is_never_shown_or_cited(monkeypatch):
+    fake_llm(monkeypatch, OfferDraft(segment="fitness", discount=0.2, message="m", rationale="r",
+                                     lessons_used=["L1", "R1"]))
+    t = TASK.model_copy(update={"lessons": [lesson("L1"), lesson("R1").model_copy(update={"status": "retired"})]})
+    assert "R1" not in agent.build_prompt(t) and "L1" in agent.build_prompt(t)
+    assert (await agent.propose(t)).lesson_ids == ["L1"]
