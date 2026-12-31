@@ -1,3 +1,34 @@
+<!-- repo-header -->
+# dsd-loyalty-agent
+
+Part of Dead Stock Doctor: the whole system, its docs and how to run it are in [dead-stock-doctor/dsd-platform](https://github.com/dead-stock-doctor/dsd-platform).
+
+- **Owner:** Person C, team `@dead-stock-doctor/team-ai`
+- **Port:** 8203
+- **Image:** `ghcr.io/dead-stock-doctor/dsd-loyalty-agent:<git sha>` (and `:main`)
+
+## Endpoints
+
+- `POST /a2a/tasks`
+- `GET /health`
+
+## Run
+
+```sh
+docker build -t dsd-loyalty-agent . && docker run --env-file .env -p 8203:8203 dsd-loyalty-agent
+# or the whole system: see dsd-platform (make clone-all && make up)
+```
+
+## Test
+
+```sh
+uv sync
+uv run ruff check .
+uv run pytest -q
+```
+
+<!-- /repo-header -->
+
 # loyalty_agent
 
 Loyalty Sniper (stretch, LLM). The model picks one loyalty-app shopper segment and a personal discount for the
