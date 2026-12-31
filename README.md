@@ -3,6 +3,14 @@
 
 Part of Dead Stock Doctor: the whole system, its docs and how to run it are in [dead-stock-doctor/dsd-platform](https://github.com/dead-stock-doctor/dsd-platform).
 
+**In short:**
+
+- LLM agent that proposes targeted loyalty offers for at-risk batches (`stretch` profile).
+- Picks the offer and the wording; code sets the price limits.
+- Cites matching lessons from memory.
+- Falls back to rules without a model.
+- Owner: team-ai.
+
 - **Owner:** Person C, team `@dead-stock-doctor/team-ai`
 - **Port:** 8203
 - **Image:** `ghcr.io/dead-stock-doctor/dsd-loyalty-agent:<git sha>` (and `:main`)
